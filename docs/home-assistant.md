@@ -14,6 +14,7 @@ In YAML they are called with `action:` and `data:`.
 | Action | Parameters |
 | --- | --- |
 | `show_seconds` | `duration` int, ms |
+| `show_date` | `duration` int, ms |
 | `show_number` | `value` int, `unit` string, `duration` int ms |
 | `lamp_test` | `duration` int, ms |
 | `set_digit_color` | `digit` int, `red` `green` `blue` int 0-255 |
@@ -29,6 +30,15 @@ the time on its own.
 
 `duration` is milliseconds, clamped to between 100 and 600000. Nothing can
 leave the clock stuck not being a clock.
+
+### show_date
+
+Shows the day and month as `DD-MM` with the date dash lit between them, then
+goes back to the time on its own. The leading zero of the day is dropped, so
+the 5th of March reads ` 5-03`. It reads the date from the clock, so with no
+time set it shows the four dashes.
+
+`duration` is clamped like `show_seconds`.
 
 ### show_number
 
@@ -125,6 +135,7 @@ gradients included.
 | `binary_sensor.wifi_clock_button_2` | Binary sensor | Bottom button |
 | `button.wifi_clock_lamp_test` | Button | Three seconds of every LED, white |
 | `button.wifi_clock_show_seconds` | Button | Five seconds of `:SS` |
+| `button.wifi_clock_show_date` | Button | Five seconds of `DD-MM` |
 | `button.wifi_clock_diagonal_gradient` | Button | Green to yellow, -45 |
 | `button.wifi_clock_digit_color_demo` | Button | Four digits, four colors |
 | `button.wifi_clock_clear_digit_colors` | Button | Back to the Display light |
@@ -314,7 +325,7 @@ Top button cycles through the effects:
 
 ## Things worth knowing
 
-Temporary displays expire on their own. `show_seconds`, `show_number` and
+Temporary displays expire on their own. `show_seconds`, `show_date`, `show_number` and
 `lamp_test` carry a deadline capped at ten minutes, so a failed automation
 cannot park the panel on temporary content.
 
