@@ -215,6 +215,15 @@ IS 0x5 the same lamp test drops to about 0.27W per driver.
 The stock firmware did not respect the 250mA label either. It ran 404mA with a
 white digit lit and 485mA during its power-on test.
 
+### Dimmer than step 0
+
+Step 0 is 2.5mA, and at full duty that is still bright in a dark bedroom. The
+ESPHome firmware keeps `IS` at step 0 for the bottom 30% of the brightness
+slider and scales the color duty down instead, as far as one level in fifteen
+(about 7% of what step 0 gives at full duty). Above 30% the slider walks up
+the current steps as before. The cost is color resolution at the very bottom,
+because there are only sixteen duty levels to share between the channels.
+
 ### Set the current from brightness alone
 
 Never derive `IS` from the lit sink count. Doing that re-dims the entire panel

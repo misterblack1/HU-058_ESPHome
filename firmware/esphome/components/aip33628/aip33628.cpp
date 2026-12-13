@@ -136,12 +136,25 @@ static uint8_t glyph(char c) {
 // on the light itself. Applying it in both places would square it.
 static const float PANEL_GAMMA = 2.8f;
 
+// Below DIM_SPLIT the current stays on the 2.5mA floor and the duty is scaled
+// down instead, as far as one level in fifteen. DIM_SPLIT is the slider
+// position where the current starts to rise.
+static const float DIM_SPLIT = 0.3f;
+
+static float dim_for(float brightness) {
+  if (brightness >= DIM_SPLIT) return 1.0f;
+  const float p_min = powf(1.0f / (float) (COLOR_LEVELS - 1), 1.0f / PANEL_GAMMA);
+  float p = p_min + clamp(brightness, 0.0f, DIM_SPLIT) / DIM_SPLIT * (1.0f - p_min);
+  return powf(p, PANEL_GAMMA);
+}
+
 // Slider position to a current step. A plain gamma curve assumes the output
 // can reach zero. This panel bottoms out at IS_MA[0], so a third of the
 // slider ends up clamped against that floor with nothing to show for it.
 // Interpolating perceived output between the floor and full instead puts all
 // sixteen steps across the whole slider.
 static uint8_t current_for(float brightness) {
+  brightness = clamp((brightness - DIM_SPLIT) / (1.0f - DIM_SPLIT), 0.0f, 1.0f);
   const float p_min = powf((float) IS_MA[0] / (float) IS_MA[15], 1.0f / PANEL_GAMMA);
   float p = p_min + clamp(brightness, 0.0f, 1.0f) * (1.0f - p_min);
   float want = powf(p, PANEL_GAMMA) * (float) IS_MA[15];
@@ -160,8 +173,8 @@ static const float LAMP_BRIGHTNESS = 0.5f;
 // has to be linearized before it is rounded, or every pastel rounds up to a
 // saturated color. Pink is the clearest case, and rounds all the way to
 // white.
-static uint8_t duty_level(float c) {
-  return (uint8_t) lroundf(powf(clamp(c, 0.0f, 1.0f), PANEL_GAMMA) * (COLOR_LEVELS - 1));
+static uint8_t duty_level(float c, float dim = 1.0f) {
+  return (uint8_t) lroundf(powf(clamp(c, 0.0f, 1.0f), PANEL_GAMMA) * dim * (COLOR_LEVELS - 1));
 }
 
 static int com_index(uint8_t cs) {
@@ -345,6 +358,7 @@ void Aip33628Panel::set_light(bool on, float r, float g, float b, float brightne
   base_rgb_[1] = g;
   base_rgb_[2] = b;
   requested_current_ = current_for(brightness);
+  dim_ = dim_for(brightness);
   apply_colors_();
 }
 
@@ -367,9 +381,9 @@ void Aip33628Panel::apply_colors_() {
       const float *c = pos_set_[blk][seg]  ? pos_rgb_[blk][seg]
                        : digit_set_[blk]   ? digit_rgb_[blk]
                                            : base_rgb_;
-      level_[blk][seg][CH_RED] = duty_level(c[0] * envelope_);
-      level_[blk][seg][CH_GREEN] = duty_level(c[1] * envelope_);
-      level_[blk][seg][CH_BLUE] = duty_level(c[2] * envelope_);
+      level_[blk][seg][CH_RED] = duty_level(c[0] * envelope_, dim_);
+      level_[blk][seg][CH_GREEN] = duty_level(c[1] * envelope_, dim_);
+      level_[blk][seg][CH_BLUE] = duty_level(c[2] * envelope_, dim_);
     }
   }
   dirty_ = true;

@@ -196,6 +196,7 @@ class Aip33628Panel : public Component {
   // [block][segment][channel], 0 to COLOR_LEVELS - 1, index by Channel.
   uint8_t level_[4][9][3]{};
   uint8_t requested_current_{15};
+  float dim_{1.0f};  // duty scale used below the lowest current step
 
   // Color before it is quantized, in three tiers. A position with pos_set_
   // wins, then a block with digit_set_, then the master light's base_rgb_.
