@@ -2,6 +2,7 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome import pins
 from esphome.components import time as time_
+from esphome.components.esp32 import include_builtin_idf_component
 from esphome.const import CONF_ID, CONF_NUMBER, PLATFORM_ESP32
 
 CODEOWNERS = ["@misterblack1"]
@@ -64,6 +65,10 @@ CONFIG_SCHEMA = cv.Schema(
 
 
 async def to_code(config):
+    # The scan runs from a gptimer. ESP-IDF builds leave IDF components out
+    # unless something asks for them, and Arduino builds always carry it.
+    include_builtin_idf_component("esp_driver_gptimer")
+
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
 
