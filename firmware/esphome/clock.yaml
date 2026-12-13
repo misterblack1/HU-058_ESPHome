@@ -46,6 +46,12 @@ api:
         duration: int
       then:
         - lambda: id(panel)->show_seconds(duration);
+    # Day and month as DD-MM with the date dash lit, then back to the time.
+    - action: show_date
+      variables:
+        duration: int
+      then:
+        - lambda: id(panel)->show_date(duration);
     # Right aligned digits with an optional unit in the rightmost position, so
     # 78F and -5C both read correctly. A unit of C or F also lights the degree
     # mark. Pass an empty unit to give the number all four positions. There is
@@ -278,6 +284,11 @@ button:
     name: Show Seconds
     on_press:
       - lambda: id(panel)->show_seconds(5000);
+
+  - platform: template
+    name: Show Date
+    on_press:
+      - lambda: id(panel)->show_date(5000);
 
   # A UI handle for set_digit_color, and the quickest way to see the four
   # digits driven independently.
