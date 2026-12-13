@@ -1,6 +1,10 @@
 substitutions:
   name: wifi-clock
   friendly_name: WiFi Clock
+  # Home Assistant temperature sensor the rotation shows. Any sensor works, for
+  # example an average of several rooms. When it is missing, unavailable or
+  # Home Assistant is not connected, the clock's own sensor is shown instead.
+  room_temp_entity: sensor.room_temperature
 
 esphome:
   name: ${name}
@@ -20,6 +24,13 @@ esphome:
           id(panel)->set_effect_spread(sp == "Per Digit" ? 1 : sp == "Per LED" ? 2 : 0);
           std::string ef = id(effect_mode).current_option();
           id(panel)->set_effect(ef == "Color Cycle" ? 1 : ef == "Flash" ? 2 : 0);
+      # A restored select does not fire its set_action either, so start the
+      # rotation here when it was left on.
+      - if:
+          condition:
+            lambda: 'return id(display_rotation).current_option() == "Rotate";'
+          then:
+            - script.execute: rotate_display
 
 esp32:
   board: esp32dev
@@ -248,6 +259,14 @@ binary_sensor:
       - delayed_off: 20ms
 
 switch:
+  # Lets the ambient light sensor set the Display brightness, see the
+  # interval at the bottom. Turn it off to set the brightness by hand.
+  - platform: template
+    id: auto_brightness
+    name: Auto Brightness
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
   - platform: template
     id: twelve_hour_mode
     name: 12 Hour Time
@@ -319,6 +338,24 @@ button:
 # Developer Tools > Actions. Setting either entity redraws immediately and the
 # panel falls back to the time ten seconds later on its own.
 select:
+  # Rotate shows the time for 10 seconds, the date for 3 and the room
+  # temperature for 3, and repeats. It runs on the device.
+  - platform: template
+    name: Display Rotation
+    id: display_rotation
+    optimistic: true
+    restore_value: true
+    initial_option: "Time Only"
+    options: ["Time Only", "Rotate"]
+    set_action:
+      - if:
+          condition:
+            lambda: 'return x == "Rotate";'
+          then:
+            - script.execute: rotate_display
+          else:
+            - script.stop: rotate_display
+
   # Effects run on the device, not in Home Assistant, so a fade stays smooth
   # and keeps going if the network drops. Every entity here is a normal one,
   # so an automation can drive them, or call the set_effect action to set the
@@ -364,6 +401,60 @@ select:
           id(panel)->show_number((int) id(test_number).state, u, 10000);
 
 number:
+  # Auto brightness maps the light sensor resistance to the Display
+  # brightness on a log scale. At or below Bright Resistance the display is at
+  # Max, at or above Dark Resistance it is at Min. A lower resistance means
+  # more light. Read the sensor in your room at its brightest and darkest and
+  # set the two resistances to match.
+  - platform: template
+    id: ab_bright_r
+    name: Auto Brightness Bright Resistance
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: 5
+    min_value: 0.5
+    max_value: 1000
+    step: 0.5
+    unit_of_measurement: kΩ
+    mode: box
+  - platform: template
+    id: ab_dark_r
+    name: Auto Brightness Dark Resistance
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: 100
+    min_value: 1
+    max_value: 5000
+    step: 1
+    unit_of_measurement: kΩ
+    mode: box
+  - platform: template
+    id: ab_min
+    name: Auto Brightness Min
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: 1
+    min_value: 0.4
+    max_value: 100
+    step: 0.1
+    unit_of_measurement: "%"
+    mode: box
+  - platform: template
+    id: ab_max
+    name: Auto Brightness Max
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: 100
+    min_value: 0.4
+    max_value: 100
+    step: 0.1
+    unit_of_measurement: "%"
+    mode: box
+
   # Seconds for one full cycle. For Flash this is one complete on and off.
   - platform: template
     name: Effect Speed
@@ -447,3 +538,133 @@ number:
           std::string u = id(test_unit).current_option();
           if (u == "None") u.clear();
           id(panel)->show_number((int) x, u, 10000);
+
+# Room temperature (NTC) and ambient light (LDR) from the original board. Both
+# are optional, see docs/wiring.md. Each is a 10k pull-up to 3V3 with the
+# sensor to ground, read on an ADC1 pin through a 1k series resistor. MCU
+# socket pin 3 is the NTC and pin 4 the LDR. Do not pull them up to 5V, the
+# ADC pins are not 5V tolerant.
+sensor:
+  # Room temperature as Home Assistant sees it. Internal, since the clock only
+  # uses it for the temperature screen. Home Assistant hands the device the
+  # current value on connect and on every change.
+  - platform: homeassistant
+    id: ha_room_temp
+    entity_id: ${room_temp_entity}
+    internal: true
+  - platform: adc
+    id: ntc_v
+    pin: GPIO34
+    attenuation: 12db
+    update_interval: 10s
+    filters:
+      - sliding_window_moving_average:
+          window_size: 6
+          send_every: 6
+  - platform: resistance
+    id: ntc_r
+    sensor: ntc_v
+    configuration: DOWNSTREAM
+    resistor: 10kOhm
+    reference_voltage: 3.3V
+  # The NTC sits next to the LED drivers, so expect it to read a little high.
+  # Add an offset filter if it matters.
+  - platform: ntc
+    id: room_temp
+    sensor: ntc_r
+    name: Room Temperature
+    calibration:
+      b_constant: 3950
+      reference_temperature: 25°C
+      reference_resistance: 10kOhm
+  - platform: adc
+    id: ldr_v
+    pin: GPIO35
+    attenuation: 12db
+    name: Ambient Light Voltage
+    update_interval: 5s
+  # Lower resistance means more light.
+  - platform: resistance
+    id: ldr_r
+    sensor: ldr_v
+    configuration: DOWNSTREAM
+    resistor: 10kOhm
+    reference_voltage: 3.3V
+    name: Ambient Light Resistance
+    # The ADC throws the odd spike, and the display's own light adds some.
+    # The median drops the spikes before auto brightness sees them.
+    filters:
+      - median:
+          window_size: 5
+          send_every: 1
+          send_first_at: 1
+
+globals:
+  # Light level, smoothed, as log10 of the sensor resistance in ohms.
+  - id: ldr_smooth
+    type: float
+    initial_value: 'NAN'
+  - id: temp_to_show
+    type: float
+    initial_value: 'NAN'
+
+script:
+  - id: rotate_display
+    mode: restart
+    then:
+      - while:
+          condition:
+            lambda: 'return id(display_rotation).current_option() == "Rotate";'
+          then:
+            - delay: 10s
+            - lambda: id(panel)->show_date(3000);
+            - delay: 3s
+            # Home Assistant's value when it is connected and has one, the
+            # clock's own sensor otherwise. With neither the screen is skipped.
+            - lambda: |-
+                float t = NAN;
+                if (api::global_api_server->is_connected() && id(ha_room_temp).has_state() &&
+                    !std::isnan(id(ha_room_temp).state)) {
+                  t = id(ha_room_temp).state;
+                } else if (id(room_temp).has_state() && !std::isnan(id(room_temp).state)) {
+                  t = id(room_temp).state;
+                }
+                id(temp_to_show) = t;
+                if (!std::isnan(t))
+                  id(panel)->show_number((int) lroundf(t), "C", 3000);
+            - if:
+                condition:
+                  lambda: 'return !std::isnan(id(temp_to_show));'
+                then:
+                  - delay: 3s
+
+interval:
+  # Auto brightness. The light is smoothed over about 20 seconds so a passing
+  # shadow does not pump the display, and the brightness only moves once it is
+  # a percent away from the target.
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (!id(auto_brightness).state || !id(ldr_r).has_state()) return;
+          float r = id(ldr_r).state;
+          if (std::isnan(r) || r <= 0.0f) return;
+          float lr = log10f(r);
+          if (std::isnan(id(ldr_smooth))) id(ldr_smooth) = lr;
+          else id(ldr_smooth) += (lr - id(ldr_smooth)) * 0.05f;
+
+          float lb = log10f(id(ab_bright_r).state * 1000.0f);
+          float ld = log10f(id(ab_dark_r).state * 1000.0f);
+          if (ld <= lb) return;
+          float t = (id(ldr_smooth) - lb) / (ld - lb);
+          t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+          float hi = id(ab_max).state / 100.0f;
+          float lo = id(ab_min).state / 100.0f;
+          float target = hi + (lo - hi) * t;
+
+          // Leave a light that is off alone.
+          if (!id(display).remote_values.is_on()) return;
+          if (fabsf(target - id(display).remote_values.get_brightness()) < 0.01f) return;
+          auto call = id(display).turn_on();
+          call.set_brightness(target);
+          call.set_transition_length(1000);
+          call.perform();

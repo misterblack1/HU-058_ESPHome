@@ -44,7 +44,7 @@ The LED display on this clock is multiplexed at around 400hz, so there may be so
 
 ## The conversion
 
-Do not install the socket for the MCU, you will be connecting the new MCU to those pins. Do not install the Dallas or ESP device. Leave off the NTC and light sensor. Don't bother with the buzzer and driver transistor unless you want to use those. They are not used in my firmware. 
+Do not install the socket for the MCU, you will be connecting the new MCU to those pins. Do not install the Dallas or ESP device. The NTC and light sensor are optional, see `docs/wiring.md`. Don't bother with the buzzer and driver transistor unless you want to use those. They are not used in my firmware. 
 
 The buttons are connected to the ESP32-WROOM-32 in the ESPHome firmware, and are exposed as entities in Home Assistant. If your ESP32 board doesn't expose the GPIO lines listed below, you will need to change the firmware to match the hardware you have. The WROOM-32 board fits perfectly inside the existing clock case once your remote the pin headers.
 
@@ -137,8 +137,9 @@ With the ESP32 firmware, the clock shows NTP time. All configuration is done wit
 
 Firmware updates go over the air, part of the ESPHome suite.
 
-Out of scope by choice: the buzzer, the light sensor and the NTC thermistor. The
-buttons are exposed to Home Assistant but carry no built-in behavior.
+Out of scope by choice: the buzzer. The light sensor and the NTC thermistor are
+optional and drive the room temperature, auto brightness and the date and
+temperature rotation. The buttons are exposed to Home Assistant but carry no built-in behavior.
 
 ## Projects
 3ATIVE VFX did a project augmenting the capabilities of the clock firmware: https://www.youtube.com/watch?v=siBwsVdmn7I

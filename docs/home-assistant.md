@@ -125,6 +125,14 @@ gradients included.
 | `light.wifi_clock_display` | Light | RGB, on/off, brightness, color |
 | `switch.wifi_clock_12_hour_time` | Switch | On for 12h, off for 24h |
 | `switch.wifi_clock_blink_colon` | Switch | Off means steady, not dark |
+| `select.wifi_clock_display_rotation` | Select | Time Only, Rotate |
+| `switch.wifi_clock_auto_brightness` | Switch | Light sensor sets the brightness |
+| `number.wifi_clock_auto_brightness_bright_resistance` | Number | kΩ at or below which the display is at Max |
+| `number.wifi_clock_auto_brightness_dark_resistance` | Number | kΩ at or above which the display is at Min |
+| `number.wifi_clock_auto_brightness_min` | Number | Brightness at Dark Resistance, percent |
+| `number.wifi_clock_auto_brightness_max` | Number | Brightness at Bright Resistance, percent |
+| `sensor.wifi_clock_room_temperature` | Sensor | NTC, needs the optional wiring |
+| `sensor.wifi_clock_ambient_light_resistance` | Sensor | LDR in ohms, lower is brighter |
 | `select.wifi_clock_effect` | Select | None, Color Cycle, Flash |
 | `select.wifi_clock_effect_spread` | Select | Whole Panel, Per Digit, Per LED |
 | `number.wifi_clock_effect_speed` | Number | 0.2 to 600 s, step 0.2 |
@@ -149,6 +157,22 @@ Effect settings restore across a reboot, and the effect resumes.
 
 The color tiers do not. Digit, position and gradient colors are runtime state,
 and a reboot hands the panel back to the Display light.
+
+## Rotation and auto brightness
+
+Both run on the device, so they keep working when Home Assistant is down.
+
+`Display Rotation` set to Rotate shows the time for 10 seconds, the date for 3
+and the room temperature for 3, then repeats. The temperature is the Home
+Assistant sensor named by the `room_temp_entity` substitution in `clock.yaml`,
+and the clock's own NTC when that sensor is missing, unavailable or Home
+Assistant is not connected. With neither the temperature screen is skipped.
+
+`Auto Brightness` sets the `Display` brightness from the light sensor. The
+reading is smoothed over about 20 seconds, then mapped on a log scale between
+`Bright Resistance` (Max) and `Dark Resistance` (Min). Measure the sensor in
+your room with the lights on and in the dark and set those two to match.
+Turn the switch off to set the brightness by hand, otherwise it is overwritten.
 
 ## Angles
 

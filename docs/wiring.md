@@ -14,8 +14,8 @@ for the buttons, plus a ground.
 | The DIP-16 socket and the STC8G1K17 | The ESP32 takes over its pins |
 | The ESP-01S and its socket | Nothing speaks to it any more |
 | The DS1302, crystal and coin cell holder, on the HU-058 | Same |
-| R1 and the LDR at R3 | Light sensor, out of scope |
-| R2 and the NTC at R4 | Room temperature, out of scope |
+| R1 and the LDR at R3 | Light sensor, optional, see below |
+| R2 and the NTC at R4 | Room temperature, optional, see below |
 | R5, Q1 and buzzer LS1 | Out of scope, but see below if you want it |
 
 Install everything else, including both buttons and header P3. P3 is how the
@@ -53,6 +53,27 @@ because those boards spend pin 14 on the RTC.
 
 The rest of the pinout, including the buzzer, the thermistor and the light
 sensor, is in `hardware.md`.
+
+## Optional: light and temperature sensors
+
+The firmware can read the board's LDR and NTC. If you left them off, fit R1 to
+R4. Both are 10k dividers, and each divider has a different job:
+
+| MCU socket pin | Net | Sensor | ESP32 |
+| --- | --- | --- | --- |
+| 3 | R_T | NTC, room temperature | GPIO34 |
+| 4 | R_P | LDR, ambient light | GPIO35 |
+
+The dividers were built for the 8051's 5V supply, and the ESP32 ADC pins take
+3.3V at most. In the dark the LDR line goes close to the full pull-up voltage,
+so a 5V pull-up would put 5V on the pin. Lift the +5V end of R1 and R2 and tie
+both to the ESP32 3V3 pin instead. If R1 and R2 are not fitted, use a 10k from
+3V3 to each signal wire. Put a 1k in series between each signal wire and its
+GPIO, close to the ESP32.
+
+GPIO34 and GPIO35 are input only and on ADC1, which keeps working while WiFi is
+on. Home Assistant gets `Room Temperature` and `Ambient Light Resistance`. The
+NTC sits next to the LED drivers and reads a little high.
 
 ## The wires
 
