@@ -67,7 +67,7 @@ enum class Spread : uint8_t { PANEL = 0, DIGIT = 1, LED = 2 };
 
 // What the panel is showing. Everything except TIME is temporary and expires
 // on its own, so no caller can leave the clock stuck not being a clock.
-enum class Mode : uint8_t { TIME, SECONDS, NUMBER, LAMP };
+enum class Mode : uint8_t { TIME, SECONDS, NUMBER, DATE, LAMP };
 
 // One step of the scan schedule: latch this pattern on both drivers, then
 // hold it for this long. Adjacent sub-frames with identical data collapse
@@ -129,6 +129,8 @@ class Aip33628Panel : public Component {
   // a lifetime in milliseconds and falls back to the time when it runs out.
   void show_seconds(int ms);
   void show_number(int value, const std::string &unit, int ms);
+  // Day and month as DD-MM with the date dash lit, from the clock.
+  void show_date(int ms);
   // Every populated position, white, at a fixed brightness. Ignores the
   // color tiers, any running effect, and the light being off.
   void lamp_test(int ms);

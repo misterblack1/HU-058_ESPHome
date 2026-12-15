@@ -502,6 +502,12 @@ void Aip33628Panel::show_number(int value, const std::string &unit, int ms) {
   dirty_ = true;
 }
 
+void Aip33628Panel::show_date(int ms) {
+  mode_ = Mode::DATE;
+  mode_until_ = millis() + mode_lifetime(ms);
+  dirty_ = true;
+}
+
 // Every populated position, white, at a fixed brightness, for a few seconds.
 // This is a hardware check, so user color and brightness settings do not
 // change the result.
@@ -733,7 +739,9 @@ void Aip33628Panel::loop() {
   if (mode_ == Mode::NUMBER) {
     key = number_;
   } else if (valid) {
-    key = mode_ == Mode::SECONDS ? now.second : now.hour * 60 + now.minute;
+    key = mode_ == Mode::SECONDS ? now.second
+          : mode_ == Mode::DATE  ? 100000 + now.month * 100 + now.day_of_month
+                                 : now.hour * 60 + now.minute;
   }
 
   // The colon blinks once a second, so the content changes more often than
@@ -786,6 +794,19 @@ void Aip33628Panel::loop() {
     write_digit_(3, (char) ('0' + now.second % 10));
     if (online_) write_pos_(1, SEG_ANNUN, true);
     write_pos_(1, SEG_ANNUN2, true);
+    render_();
+    return;
+  }
+
+  if (mode_ == Mode::DATE) {
+    // Day then month, with the date dash in the gap between them. The leading
+    // zero of the day stays suppressed, like the hour.
+    if (now.day_of_month >= 10)
+      write_digit_(0, (char) ('0' + now.day_of_month / 10));
+    write_digit_(1, (char) ('0' + now.day_of_month % 10));
+    write_digit_(2, (char) ('0' + now.month / 10));
+    write_digit_(3, (char) ('0' + now.month % 10));
+    write_pos_(2, SEG_ANNUN, true);
     render_();
     return;
   }
