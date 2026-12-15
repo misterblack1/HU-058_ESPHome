@@ -68,8 +68,16 @@ The dividers were built for the 8051's 5V supply, and the ESP32 ADC pins take
 3.3V at most. In the dark the LDR line goes close to the full pull-up voltage,
 so a 5V pull-up would put 5V on the pin. Lift the +5V end of R1 and R2 and tie
 both to the ESP32 3V3 pin instead. If R1 and R2 are not fitted, use a 10k from
-3V3 to each signal wire. Put a 1k in series between each signal wire and its
-GPIO, close to the ESP32.
+3V3 to the NTC wire and a 47k to the LDR wire. Put a 1k in series between each
+signal wire and its GPIO, close to the ESP32.
+
+The LDR gets 47k rather than 10k because the ADC stops reading at about 3.1V.
+With a 10k pull-up that is an LDR of 166k, and a dim room already goes past it,
+so dim and dark look the same. With 47k it reaches about 770k. Replace R1 with
+47k, or use a 47k in its place.
+
+A 100nF capacitor from the LDR GPIO to ground, on the ESP32 side of the 1k,
+steadies the reading, since the ADC does not like a high source impedance.
 
 GPIO34 and GPIO35 are input only and on ADC1, which keeps working while WiFi is
 on. Home Assistant gets `Room Temperature` and `Ambient Light Resistance`. The

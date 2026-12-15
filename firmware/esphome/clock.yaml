@@ -412,7 +412,7 @@ number:
     entity_category: config
     optimistic: true
     restore_value: true
-    initial_value: 5
+    initial_value: 8
     min_value: 0.5
     max_value: 1000
     step: 0.5
@@ -424,7 +424,7 @@ number:
     entity_category: config
     optimistic: true
     restore_value: true
-    initial_value: 100
+    initial_value: 150
     min_value: 1
     max_value: 5000
     step: 1
@@ -540,10 +540,10 @@ number:
           id(panel)->show_number((int) x, u, 10000);
 
 # Room temperature (NTC) and ambient light (LDR) from the original board. Both
-# are optional, see docs/wiring.md. Each is a 10k pull-up to 3V3 with the
-# sensor to ground, read on an ADC1 pin through a 1k series resistor. MCU
-# socket pin 3 is the NTC and pin 4 the LDR. Do not pull them up to 5V, the
-# ADC pins are not 5V tolerant.
+# are optional, see docs/wiring.md. Each is a pull-up to 3V3 with the sensor
+# to ground, read on an ADC1 pin through a 1k series resistor. MCU socket pin
+# 3 is the NTC (10k pull-up) and pin 4 the LDR (47k pull-up). Do not pull them
+# up to 5V, the ADC pins are not 5V tolerant.
 sensor:
   # Room temperature as Home Assistant sees it. Internal, since the clock only
   # uses it for the temperature screen. Home Assistant hands the device the
@@ -583,12 +583,14 @@ sensor:
     attenuation: 12db
     name: Ambient Light Voltage
     update_interval: 5s
-  # Lower resistance means more light.
+  # Lower resistance means more light. The 47k pull-up lets it read up to
+  # about 770k. With 10k it saturated at 166k, which a dim evening room
+  # already exceeds.
   - platform: resistance
     id: ldr_r
     sensor: ldr_v
     configuration: DOWNSTREAM
-    resistor: 10kOhm
+    resistor: 47kOhm
     reference_voltage: 3.3V
     name: Ambient Light Resistance
     # The ADC throws the odd spike, and the display's own light adds some.
