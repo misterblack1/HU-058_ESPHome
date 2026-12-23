@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <utility>
 #include <vector>
 
 namespace esphome {
@@ -156,6 +157,7 @@ class Hu058UartBridge : public Component, public uart::UARTDevice {
   int last_key_{-1};
   bool last_colon_{false};
   bool dirty_{true};
+  bool urgent_tx_{true};
   uint32_t last_tx_ms_{0};
 };
 

@@ -23,6 +23,7 @@ static constexpr uint8_t ANNUN_AM = 0x04;
 static constexpr uint8_t ANNUN_ALL = 0x1F;
 
 static constexpr uint32_t TX_HEARTBEAT_MS = 2000UL;
+static constexpr uint32_t TX_MIN_INTERVAL_MS = 30UL;
 static constexpr uint32_t ALARM_CHECK_MS = 1000UL;
 static constexpr uint8_t RX_MAX_BYTES_PER_LOOP = 64;
 
@@ -36,6 +37,8 @@ static const uint16_t IS_MA[16] = {25,  51,  76,  101, 126, 152, 177, 202,
                                    227, 253, 278, 303, 328, 354, 379, 404};
 
 static inline float clamp_f(float v, float lo, float hi) {
+  if (!std::isfinite(v))
+    return lo;
   if (v < lo)
     return lo;
   if (v > hi)
@@ -106,6 +109,7 @@ void Hu058UartBridge::setup() {
   last_alarm_check_ms_ = now_ms;
   last_tx_ms_ = now_ms;
   dirty_ = true;
+  urgent_tx_ = true;
 }
 
 void Hu058UartBridge::dump_config() {
@@ -199,6 +203,7 @@ void Hu058UartBridge::set_alarm_ringing(bool ringing) {
 void Hu058UartBridge::set_buzzer_passive(bool passive) {
   buzzer_passive_ = passive;
   dirty_ = true;
+  urgent_tx_ = true;
 }
 
 uint8_t Hu058UartBridge::allocate_alarm_seq_() {
@@ -220,6 +225,7 @@ void Hu058UartBridge::start_alarm_(uint32_t now_ms, bool manual, bool notify) {
   alarm_seq_ = allocate_alarm_seq_();
   alarm_started_ms_ = now_ms;
   dirty_ = true;
+  urgent_tx_ = true;
   if (notify) {
     notify_alarm_ringing_(true);
   }
@@ -231,6 +237,7 @@ void Hu058UartBridge::stop_alarm_(bool notify) {
   alarm_manual_ = false;
   alarm_seq_ = 0;
   dirty_ = true;
+  urgent_tx_ = true;
   if (notify && was_ringing) {
     notify_alarm_ringing_(false);
   }
@@ -449,10 +456,13 @@ void Hu058UartBridge::loop() {
 
   const int key = valid ? (hour * 60 + minute) : -1;
   const bool colon = blink_colon_ ? (((now_ms / 1000UL) % 2UL) == 0UL) : true;
-  const bool heartbeat_due = static_cast<uint32_t>(now_ms - last_tx_ms_) >= TX_HEARTBEAT_MS;
+  const bool content_changed =
+      dirty_ || valid != last_valid_ || key != last_key_ || colon != last_colon_;
+  const uint32_t since_tx_ms = static_cast<uint32_t>(now_ms - last_tx_ms_);
+  const bool heartbeat_due = since_tx_ms >= TX_HEARTBEAT_MS;
+  const bool min_interval_met = since_tx_ms >= TX_MIN_INTERVAL_MS;
 
-  if (!dirty_ && valid == last_valid_ && key == last_key_ && colon == last_colon_ &&
-      !heartbeat_due) {
+  if (!urgent_tx_ && !heartbeat_due && !(content_changed && min_interval_met)) {
     return;
   }
 
@@ -460,6 +470,7 @@ void Hu058UartBridge::loop() {
   last_key_ = key;
   last_colon_ = colon;
   dirty_ = false;
+  urgent_tx_ = false;
   last_tx_ms_ = now_ms;
 
   build_cmd_frame_(tx_frame_, valid, hour, minute, colon);
