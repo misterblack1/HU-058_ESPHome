@@ -4,7 +4,9 @@ This step-by-step guide covers flashing both stock chips on an unmodified **HU-0
 - An **FT232RL USB–UART adapter** (jumper set to **5V**)
 - An **ESP-01 Link V1 CH340 USB programmer**
 
-> **Warning:** The factory firmware inside the `STC8G1K17` cannot be read back or backed up (the STC ISP protocol has no read command). Flashing overwrites the stock firmware permanently.
+> **Warning:**
+> - The factory firmware inside the `STC8G1K17` cannot be read back or backed up (the STC ISP protocol has no read command). Flashing overwrites the stock firmware permanently.
+> - **ESP-01S removal & case fit:** To flash the `ESP-01S` over USB, you must remove it from the clock PCB (`TXD`/`IO0` are not exposed on the board). Flash the `ESP-01S` **before soldering** it in, or desolder it if it is already soldered directly. Using a 2×4 pin-header socket (`P5`) makes removal easy, **but the stock HU-058D case cannot close over a socketed `ESP-01S`**—so either solder the `ESP-01S` permanently after flashing it (using Wi-Fi OTA for future updates) or cut a clearance opening in the back of the case.
 
 ---
 

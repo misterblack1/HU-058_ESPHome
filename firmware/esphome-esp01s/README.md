@@ -13,7 +13,9 @@ ESP-01S (esp01_1m, 3.3V)                       STC8G1K17-38I-DIP16 (5V, 24 MHz)
 
 UART link: `9600 bps, 8N1`, CRC-8/MAXIM framed binary protocol (24-byte ESP→MCU command frames, 10-byte MCU→ESP status frames).
 
-> **Warning:** The stock STC8G1K17 firmware cannot be dumped or backed up. Flashing erases it permanently. Develop on a spare `STC8G1K17-38I-DIP16` if you want to keep the original MCU intact.
+> **Warning:**
+> - The stock STC8G1K17 firmware cannot be dumped or backed up. Flashing erases it permanently. Develop on a spare `STC8G1K17-38I-DIP16` if you want to keep the original MCU intact.
+> - **ESP-01S removal & case fit:** Programming the `ESP-01S` over USB requires removing it from the PCB—flash it **before soldering**, or desolder it first if already soldered directly. Mounting the `ESP-01S` on a 2×4 pin-header socket (`P5`) is ideal for removal/reprogramming, **but the stock HU-058D case cannot fit the socketed module**, so either solder the `ESP-01S` directly after flashing (relying on OTA afterwards) or cut an opening in the back of the case.
 
 ## Required Hardware
 
