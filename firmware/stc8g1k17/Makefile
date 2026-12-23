@@ -41,7 +41,7 @@ test: tests/test_stc_logic.c src/protocol.c src/display_map.c src/protocol.h src
 	./$(BUILD_DIR)/test_stc_logic
 
 flash: $(TARGET)
-	$(STCGAL) -P stc8 -t 24000 -p $(PORT) $(TARGET)
+	$(STCGAL) -P stc8g -t 24000 -p $(PORT) $(TARGET)
 
 clean:
 	rm -rf $(BUILD_DIR)

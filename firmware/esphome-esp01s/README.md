@@ -28,7 +28,7 @@ Full details are in `../stc8g1k17/README.md`. On macOS:
 
 ```bash
 brew install sdcc
-python3 -m pip install --user stcgal
+uv tool install stcgal   # or install stcgal inside a Python venv
 ```
 
 Run host unit tests and build `build/hu058_stc8g.ihx`:
@@ -38,26 +38,26 @@ make -C firmware/stc8g1k17 test
 make -C firmware/stc8g1k17
 ```
 
-Wire the 5V USB-UART adapter to header **`P3`** (verify PCB silkscreen first; `docs/hardware.md` gives order `+5V, S2, S1, GND`):
+Wire the **5V** USB-UART adapter (`FT232RL` jumper set to `5V`) to header **`P3`** (reading left to right on the HU-058D PCB: **`RXD`, `TXD`, `GND`, `VCC`**):
 
-| `P3` pin | Net / MCU pin | USB-UART adapter |
+| `P3` pin (L → R) | Net / MCU pin | USB-UART adapter (`5V`) |
 | --- | --- | --- |
-| `+5V` | `+5V` (Pin 6) | **5V** (leave disconnected until `stcgal` asks to cycle power) |
-| `S2` | `TXD` / `P3.1` (Pin 10) | **RXD** |
-| `S1` | `RXD` / `P3.0` (Pin 9) | **TXD** |
-| `GND` | `GND` (Pin 8) | **GND** |
+| `RXD` | `S1` / `P3.0` (Pin 9) | **TXD** |
+| `TXD` | `S2` / `P3.1` (Pin 10) | **RXD** |
+| `GND` | `GND` (Pin 8) | **GND** *(leave disconnected until `stcgal` prompts!)* |
+| `VCC` | `+5V` (Pin 6) | **5V** *(disconnect `USB1` while flashing)* |
 
-1. Unplug the clock's USB power. Connect `GND`, `TXD -> S1`, and `RXD -> S2`.
-2. Find your adapter port (`ls /dev/cu.usbserial-*`) and flash:
+1. Unplug the clock's Micro-USB power (`USB1`) and remove the `ESP-01S` from socket `P5`. Connect `TXD → P3 RXD`, `RXD → P3 TXD`, and `5V → P3 VCC`, leaving **`GND` disconnected** (leaving `GND` attached allows `TXD` idle-high to parasitically boot the MCU).
+2. Find your adapter port (`ls /dev/cu.usbserial-*`) and flash with **`-P stc8g`** (required for `STC8G1K17` `PARITY_EVEN`; `-P auto` defaults to `PARITY_NONE`):
 
    ```bash
    make -C firmware/stc8g1k17 flash PORT=/dev/cu.usbserial-XXXX
    ```
 
-   This runs `stcgal -P stc8 -t 24000 -p /dev/cu.usbserial-XXXX build/hu058_stc8g.ihx`.
-3. When `stcgal` prints `Waiting for MCU, please cycle power:`, connect **`+5V`** (or power the board) to trigger the ISP handshake.
+   This runs `stcgal -P stc8g -t 24000 -p /dev/cu.usbserial-XXXX build/hu058_stc8g.ihx`.
+3. When `stcgal` prints `Waiting for MCU, please cycle power:`, firmly connect **`GND`** to trigger the clean `0V → 5V` ISP handshake.
 4. Keep **`P5.4` configured as I/O** (default — do **not** enable `P5.4` as `RESET`), because `P5.4` carries display bus 1 `DATA`.
-5. Disconnect the USB-UART adapter. When powered without an ESP-01S (or before valid UART frames arrive), the display shows **`----`** in warm amber (`IS = 5`) with the buzzer off.
+5. Disconnect the USB-UART adapter. When powered via `USB1` without an ESP-01S (or before valid UART frames arrive), the display shows **`----`** in warm amber (`IS = 5`) with the buzzer off.
 
 If your silicon revision is not supported by `stcgal`, use `stc8prog` with the same `24.000 MHz` IRC clock and `firmware/stc8g1k17/build/hu058_stc8g.ihx`.
 
@@ -67,9 +67,9 @@ Install ESPHome inside a virtual environment (avoid installing into system Pytho
 
 ```bash
 cd firmware/esphome-esp01s
-python3 -m venv .venv
+uv venv -p 3.12 .venv   # or python3.12 -m venv .venv (requires Python 3.11+)
 source .venv/bin/activate
-pip install --upgrade esphome
+uv pip install --upgrade esphome   # or pip install --upgrade esphome
 ```
 
 Create `secrets.yaml` (gitignored) from the example template:

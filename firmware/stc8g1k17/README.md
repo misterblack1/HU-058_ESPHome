@@ -16,7 +16,7 @@ Install `sdcc` and `stcgal` (or `stc8prog` if preferred):
 
 ```bash
 brew install sdcc
-python3 -m pip install --user stcgal
+uv tool install stcgal   # or install stcgal inside a Python venv
 ```
 
 ## Build & Host Unit Tests
@@ -37,19 +37,22 @@ Verify from the printed `.mem` summary that flash fits inside **17 KB** and inte
 
 ## Flashing via Header `P3`
 
-The HU-058D board exposes the STC ISP pins on 4-pin header **`P3`**:
+On the HU-058D PCB, the 4-pin header **`P3`** (reading left to right on the board) is labeled **`RXD`, `TXD`, `GND`, `VCC`**:
 
-| `P3` pin | HU-058D net | MCU pin | USB-UART adapter |
+| `P3` pin (L → R) | HU-058D net | MCU pin | USB-UART adapter (`5V`) |
 | --- | --- | --- | --- |
-| `+5V` | `+5V` | Pin 6 (`VCC`) | **5V** (disconnect USB1 while flashing) |
-| `S2` | `TXD` (`P3.1`) | Pin 10 | **RXD** |
-| `S1` | `RXD` (`P3.0`) | Pin 9 | **TXD** |
-| `GND` | `GND` | Pin 8 (`GND`) | **GND** |
+| `RXD` | `S1` (`P3.0`) | Pin 9 | **TXD** |
+| `TXD` | `S2` (`P3.1`) | Pin 10 | **RXD** |
+| `GND` | `GND` | Pin 8 | **GND** *(leave disconnected until `stcgal` prompts!)* |
+| `VCC` | `+5V` | Pin 6 | **5V** *(disconnect `USB1` while flashing)* |
 
-> Check the silkscreen on your PCB revision before connecting power; `docs/hardware.md` lists `P3` order as `+5V, S2, S1, GND`.
+> **Important (Parasitic Powering & `stcgal` Protocol):**
+> - Set your USB-UART adapter (e.g. `FT232RL`) jumper to **`5V`**, and unplug the clock's own Micro-USB cable (`USB1`).
+> - Leaving `GND` connected while `TXD` is idle-high (`+5V`) back-powers the MCU through `P3.0`'s ESD diode and boots the stock clock before `stcgal` starts. To get a clean `0V → 5V` cold power-on reset, connect `RXD`, `TXD`, and `VCC` first and **leave `GND` disconnected** until `stcgal` waits for the power cycle.
+> - Always pass **`-P stc8g`** (not `-P stc8`, and not `-P auto` which defaults to `PARITY_NONE` whereas `STC8G` requires `PARITY_EVEN`).
 
-1. Unplug the clock's USB power and connect only `GND`, `TXD -> S1`, and `RXD -> S2` first (keep `+5V` disconnected for the cold power cycle).
-2. Remove the **ESP-01S** from socket `P5` if you see serial interference (optional; normally safe because `P3.0`/`P3.1` are separate from `P3.6`/`P3.7`).
+1. Unplug the clock's Micro-USB power (`USB1`) and remove the **ESP-01S** from socket `P5`.
+2. Connect `FT232RL TXD → P3 RXD`, `FT232RL RXD → P3 TXD`, and `FT232RL 5V → P3 VCC`. Keep **`GND` disconnected** so the display stays dark.
 3. Find your serial port (`ls /dev/cu.usbserial-*`) and run:
 
    ```bash
@@ -59,11 +62,11 @@ The HU-058D board exposes the STC ISP pins on 4-pin header **`P3`**:
    This runs:
 
    ```bash
-   stcgal -P stc8 -t 24000 -p /dev/cu.usbserial-XXXX build/hu058_stc8g.ihx
+   stcgal -P stc8g -t 24000 -p /dev/cu.usbserial-XXXX build/hu058_stc8g.ihx
    ```
 
-4. When `stcgal` prints **`Waiting for MCU, please cycle power:`**, connect **`+5V`** (or plug in power) to perform the cold power-cycle handshake.
-5. Leave the `P5.4` pin configured as normal **I/O** (default — do **not** enable `P5.4` as `RESET`), because `P5.4` carries display bus 1 `DATA`.
-6. Once flashing completes, disconnect the USB-UART adapter and power the clock normally. Until valid frames arrive from the ESP-01S, the display shows **`----`** in warm amber (`IS = 5`) with the buzzer off.
+4. When `stcgal` prints **`Waiting for MCU, please cycle power:`**, firmly plug in **`GND`** (`FT232RL GND → P3 GND`). If the display starts flashing LEDs instead of programming, unplug `GND` for 1–2 seconds and plug it in again without stopping `stcgal`.
+5. Leave `P5.4` configured as normal **I/O** (default — do **not** enable `P5.4` as `RESET`), because `P5.4` carries display bus 1 `DATA`.
+6. Once flashing completes (`Disconnected!`), disconnect the USB-UART adapter and power the clock via `USB1`. Without an ESP-01S connected, the display shows **`----`** in warm amber (`IS = 5`) with the buzzer off.
 
-If your `STC8G1K17` silicon revision is not supported by your installed `stcgal` version, use `stc8prog` with the same `24.000 MHz` IRC setting and `build/hu058_stc8g.ihx`.
+If `stcgal` still gets no response, run with `-D` (`stcgal -D -P stc8g ...`) and double-check `TXD`/`RXD` orientation (some USB-UART boards label pins from the target perspective). Alternatively, use `stc8prog` with `24.000 MHz` IRC and `build/hu058_stc8g.ihx`.
