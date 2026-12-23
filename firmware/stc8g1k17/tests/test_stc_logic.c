@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../src/protocol.h"
+#include "../src/display_map.h"
 
 static void build_test_cmd_frame(uint8_t *f, uint8_t alarm_seq, uint8_t buzzer_ctrl) {
   memset(f, 0, HU058_CMD_FRAME_LEN);
@@ -121,11 +122,179 @@ static void test_status_frame_and_alarm_silence(void) {
   assert(tx[9] == hu058_crc8(&tx[2], 7));
 }
 
+static void test_is_wire_and_glyphs(void) {
+  uint8_t i;
+
+  assert(IS_WIRE[0] == 0x0U);
+  assert(IS_WIRE[1] == 0x8U);
+  assert(IS_WIRE[2] == 0x4U);
+  assert(IS_WIRE[11] == 0xDU);
+  assert(IS_WIRE[15] == 0xFU);
+  for (i = 0; i < 16U; i++) {
+    assert(IS_WIRE[IS_WIRE[i]] == i);
+  }
+
+  assert(COM_SEQ[0] == 0x30U);
+  assert(COM_SEQ[1] == 0x0CU);
+  assert(COM_SEQ[2] == 0x03U);
+  assert(COM_SEQ[3] == 0xC0U);
+
+  assert(hu058_glyph('0') == 0x3FU);
+  assert(hu058_glyph('1') == 0x06U);
+  assert(hu058_glyph('8') == 0x7FU);
+  assert(hu058_glyph('-') == 0x40U);
+  assert(hu058_glyph(' ') == 0x00U);
+  assert(hu058_glyph('?') == 0x00U);
+  assert(hu058_glyph('A') == 0x77U);
+  assert(hu058_glyph('y') == 0x6EU);
+}
+
+static void test_bam_render_and_collapse(void) {
+  Hu058Cmd cmd;
+  ScanSchedule out;
+  uint8_t i;
+  uint8_t sum_c0;
+  uint8_t steps_c0;
+
+  memset(&cmd, 0, sizeof(cmd));
+  cmd.digits[0] = '1';
+  cmd.digits[1] = ' ';
+  cmd.digits[2] = ' ';
+  cmd.digits[3] = ' ';
+  cmd.display_on = 1U;
+  cmd.brightness = 11U;
+  for (i = 0; i < 4U; i++) {
+    cmd.rgb[i][0] = 7U;
+    cmd.rgb[i][1] = 0U;
+    cmd.rgb[i][2] = 0U;
+  }
+
+  /* 1. Saturated color collapses each COM pair into 1 step of 7 units */
+  hu058_render_schedule(&cmd, &out);
+  assert(out.is_wire == 0xDU);
+  assert(out.count == 4U);
+  for (i = 0; i < 4U; i++) {
+    assert(out.step[i].units == 7U);
+    assert(out.step[i].cs == COM_SEQ[i]);
+  }
+  /* Digit 0 ('1' -> segments B & C on COM high 0xC0, Driver 1 red: SEG12 & SEG9) */
+  assert(out.step[0].ss0 == 0U);
+  assert(out.step[1].ss0 == 0U);
+  assert(out.step[2].ss0 == 0U);
+  assert(out.step[3].cs == 0xC0U);
+  assert(out.step[3].ss0 == (uint16_t)((1U << 12) | (1U << 9)));
+  assert(out.step[3].ss1 == 0U);
+
+  /* 2. Mixed color keeps distinct BAM steps whose units sum to 7 for that COM pair */
+  cmd.rgb[0][0] = 5U;
+  cmd.rgb[0][1] = 2U;
+  cmd.rgb[0][2] = 0U;
+  hu058_render_schedule(&cmd, &out);
+  assert(out.count == 6U); /* 1 + 1 + 1 + 3 steps */
+  sum_c0 = 0U;
+  steps_c0 = 0U;
+  for (i = 0; i < out.count; i++) {
+    if (out.step[i].cs == 0xC0U) {
+      sum_c0 = (uint8_t)(sum_c0 + out.step[i].units);
+      steps_c0++;
+    }
+  }
+  assert(steps_c0 == 3U);
+  assert(sum_c0 == 7U);
+  /* Verify exact bitplane masks for R=5 (bits 0,2) and G=2 (bit 1) on 0xC0 */
+  assert(out.step[3].units == 1U);
+  assert(out.step[3].ss0 == (uint16_t)((1U << 12) | (1U << 9)));
+  assert(out.step[4].units == 2U);
+  assert(out.step[4].ss0 == (uint16_t)((1U << 11) | (1U << 8)));
+  assert(out.step[5].units == 4U);
+  assert(out.step[5].ss0 == (uint16_t)((1U << 12) | (1U << 9)));
+
+  /* 3. Partial merge: R=3 (bits 0,1) merges weights 1+2=3, leaving 4 separate */
+  cmd.rgb[0][0] = 3U;
+  cmd.rgb[0][1] = 0U;
+  cmd.rgb[0][2] = 0U;
+  hu058_render_schedule(&cmd, &out);
+  assert(out.count == 5U);
+  assert(out.step[3].cs == 0xC0U && out.step[3].units == 3U);
+  assert(out.step[3].ss0 == (uint16_t)((1U << 12) | (1U << 9)));
+  assert(out.step[4].cs == 0xC0U && out.step[4].units == 4U);
+  assert(out.step[4].ss0 == 0U);
+
+  /* 4. Annunciators across blocks and colors (blue=SEG1, green=SEG2, red=SEG3) */
+  memset(&cmd, 0, sizeof(cmd));
+  cmd.digits[0] = ' ';
+  cmd.digits[1] = ' ';
+  cmd.digits[2] = ' ';
+  cmd.digits[3] = ' ';
+  cmd.display_on = 1U;
+  cmd.brightness = 15U;
+  cmd.annunciators = 0x1FU; /* all 5 annunciators */
+  cmd.rgb[0][2] = 7U; /* digit 0 blue -> AM (0xC0, ss0, SEG1) */
+  cmd.rgb[1][1] = 7U; /* digit 1 green -> colon upper (0x0C, ss0, SEG2) + lower (0x03, ss0, SEG2) */
+  cmd.rgb[2][0] = 7U; /* digit 2 red -> date dash (0xC0, ss1, SEG3) */
+  cmd.rgb[3][0] = 7U; /* digit 3 red -> degree (0x0C, ss1, SEG3) */
+  hu058_render_schedule(&cmd, &out);
+  assert(out.is_wire == 0xFU);
+  assert(out.count == 4U);
+  assert(out.step[0].cs == 0x30U && out.step[0].ss0 == 0U && out.step[0].ss1 == 0U);
+  assert(out.step[1].cs == 0x0CU && out.step[1].ss0 == (uint16_t)(1U << 2) && out.step[1].ss1 == (uint16_t)(1U << 3));
+  assert(out.step[2].cs == 0x03U && out.step[2].ss0 == (uint16_t)(1U << 2) && out.step[2].ss1 == 0U);
+  assert(out.step[3].cs == 0xC0U && out.step[3].ss0 == (uint16_t)(1U << 1) && out.step[3].ss1 == (uint16_t)(1U << 3));
+
+  /* 5. display_on == 0 blanks all 4 collapsed steps */
+  cmd.display_on = 0U;
+  hu058_render_schedule(&cmd, &out);
+  assert(out.count == 4U);
+  for (i = 0; i < 4U; i++) {
+    assert(out.step[i].units == 7U);
+    assert(out.step[i].cs == COM_SEQ[i]);
+    assert(out.step[i].ss0 == 0U);
+    assert(out.step[i].ss1 == 0U);
+  }
+
+  /* 6. Driver 2 ('8' white on digits 2 & 3), clamping, and worst-case 12 steps */
+  memset(&cmd, 0, sizeof(cmd));
+  cmd.digits[0] = '8';
+  cmd.digits[1] = '8';
+  cmd.digits[2] = '8';
+  cmd.digits[3] = '8';
+  cmd.display_on = 1U;
+  cmd.brightness = 200U; /* clamped to 15 -> 0xF */
+  for (i = 0; i < 4U; i++) {
+    cmd.rgb[i][0] = 7U;
+    cmd.rgb[i][1] = 7U;
+    cmd.rgb[i][2] = 7U;
+  }
+  hu058_render_schedule(&cmd, &out);
+  assert(out.is_wire == 0xFU);
+  assert(out.count == 4U);
+  assert(out.step[0].ss1 == 0xFF80U); /* 0x30 COM low: E,F,G = LED5,4,3 = SEG7..15 */
+  assert(out.step[1].ss1 == 0xFFF0U); /* 0x0C COM high: A..D = LED5..2 = SEG4..15 */
+  assert(out.step[2].ss1 == 0xFF80U); /* 0x03 COM low: E,F,G */
+  assert(out.step[3].ss1 == 0xFFF0U); /* 0xC0 COM high: A..D */
+
+  /* Worst-case 12 steps (4 COM pairs x 3 distinct BAM planes) */
+  for (i = 0; i < 4U; i++) {
+    cmd.rgb[i][0] = 5U;
+    cmd.rgb[i][1] = 2U;
+    cmd.rgb[i][2] = 0U;
+  }
+  hu058_render_schedule(&cmd, &out);
+  assert(out.count == 12U);
+  sum_c0 = 0U;
+  for (i = 0; i < out.count; i++) {
+    sum_c0 = (uint8_t)(sum_c0 + out.step[i].units);
+  }
+  assert(sum_c0 == 28U);
+}
+
 int main(void) {
   test_crc_vectors();
   test_crc_and_rx_parser();
   test_rx_consecutive_aa_and_clamping();
   test_status_frame_and_alarm_silence();
-  printf("test_stc_logic: protocol PASS\n");
+  test_is_wire_and_glyphs();
+  test_bam_render_and_collapse();
+  printf("test_stc_logic: all PASS\n");
   return 0;
 }
