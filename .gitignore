@@ -1,0 +1,8 @@
+.worktrees/
+.superpowers/
+secrets.yaml
+.esphome/
+build/
+__pycache__/
+*.pyc
+.venv/

@@ -2,7 +2,7 @@
 
 The AliExpress kit sold as an "ESP8266 IoT Colorful WiFi Clock Kit" ships closed firmware which is lame and terrible. (And really hard to use.) I have reverse engineered the way to drive the display so you can use your own microcontroller. 
 
-I used an ESP32 running ESPHome so I have full Home Assistant integration and a clock that is far more useful than the $8 original form.
+I used an ESP32 running ESPHome so I have full Home Assistant integration and a clock that is far more useful than the $8 original form. In addition to that original ESP32 conversion, this repository also provides a second firmware option that keeps the stock **STC8G1K17** and **ESP-01S** chips on an unmodified HU-058D board.
 
 If you only want the reverse engineering, read `docs/`. You can drive this panel from any MCU you like.
 
@@ -42,7 +42,21 @@ an output latch, so the scan, the brightness and the color mixing are all up to 
 
 The LED display on this clock is multiplexed at around 400hz, so there may be some visible flicker. If you are sensitive to this, you should look elsewhere. It is possible firmware changes could drive the multiplex faster, reducing the flicker. I find the current multiplex rate totally accepetable so I haven't bothered to explore more.
 
-## The conversion
+## Two implementation approaches
+
+This repository supports two different ways to run ESPHome on the HU-058D:
+
+| Approach | Hardware used | Firmware paths | Highlights & trade-offs |
+| --- | --- | --- | --- |
+| **1. ESP32 replacement (original by `@misterblack1`)** | `ESP32-WROOM-32` replacing both stock chips | `firmware/esphome/`, `firmware/esp32/` | 4096 colors (4-bit BAM), per-LED colors, gradients, color-cycle/flash effects, `show_number` / `show_seconds`. Fits inside the stock case with headers removed. Requires buying an ESP32 devkit and soldering 7 wires + power. |
+| **2. Stock chip bridge (`STC8G1K17` + `ESP-01S`)** | Unmodified HU-058D with stock `STC8G1K17` + `ESP-01S` | `firmware/stc8g1k17/`, `firmware/esphome-esp01s/` | No PCB rewiring; keeps stock NTC temperature sensor, LDR light sensor, and buzzer (built-in ESPHome alarm + physical button silence), plus global and per-digit RGB colors (512 colors, 3-bit BAM). Requires flashing both chips externally (`FT232RL`/USB-UART via header `P3` + ESP-01 USB adapter). |
+
+### Hardware & case-fit note for Approach 2 (`ESP-01S`)
+
+- **Remove before flashing:** To flash the `ESP-01S` over USB for the first time, it must be removed from the HU-058D PCB (`TXD`/`GPIO1` and `IO0` are not brought out on the clock board). Flash the `ESP-01S` **before soldering it onto the board**—if it is already soldered directly without a socket, you will have to desolder it first. (Once flashed once over USB, subsequent ESPHome updates go wirelessly over Wi-Fi via OTA.)
+- **Socket vs. stock case fit:** Installing a 2×4 pin-header socket at `P5` is the cleanest and most convenient way to mount the `ESP-01S` so it can be pulled out anytime, **however the stock HU-058D case is too shallow to fit the socketed module**. You must either **solder the `ESP-01S` directly onto the PCB permanently** (after flashing it first), **or cut an opening in the back of the case** to give the socketed `ESP-01S` clearance.
+
+## The conversion (Approach 1: ESP32)
 
 Do not install the socket for the MCU, you will be connecting the new MCU to those pins. Do not install the Dallas or ESP device. Leave off the NTC and light sensor. Don't bother with the buzzer and driver transistor unless you want to use those. They are not used in my firmware. 
 
@@ -96,6 +110,10 @@ Assistant:
 the same panel with nothing but the Arduino core. It is the better starting
 point for a port, and its serial commands are the fastest way to find out
 which LED positions a given board actually has fitted.
+
+For **Approach 2** (unmodified HU-058D hardware):
+- `firmware/stc8g1k17/` contains the C firmware (`sdcc`) for the `STC8G1K17-38I-DIP16`, handling 3-bit BAM display scanning, `ADC6`/`ADC7` sampling (NTC & LDR), debounced buttons, active/passive buzzer drive with local alarm silencing, and the `9600 bps` UART link.
+- `firmware/esphome-esp01s/` contains the `hu058_uart_bridge` ESPHome component and `esp01_1m` config (`clock.yaml`) exposing `Display` RGB + `set_digit_color`, 12h/24h & colon switches, built-in alarm controls, `Temperature`, `Light Level`, and `Button 1`/`2`. Step-by-step macOS flashing instructions are in `firmware/esphome-esp01s/FLASHING.md`.
 
 The firmware polls from the ESPHome NTP default servers every 15 minutes: 0.pool.ntp.org, 1.pool.ntp.org, 2.pool.ntp.org. The timezone comes from Home Assitant. 
 
