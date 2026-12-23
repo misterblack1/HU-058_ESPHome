@@ -2,7 +2,7 @@
 
 Runs **ESPHome** on the stock **ESP-01S** (`esp01_1m`) inside an unmodified **HU-058D** clock, while custom C firmware on the factory **STC8G1K17-38I-DIP16** handles deterministic display scanning, 3-bit BAM RGB mixing (~446 Hz, 512 colors per digit), debounced button input, ADC sampling (NTC & LDR), and buzzer drive.
 
-The existing ESP32 replacement firmware in `../esphome/` and `../esp32/` is unchanged.
+The existing ESP32 replacement firmware in `../esphome/` and `../esp32/` is unchanged. For a quick macOS flashing walkthrough tailored to `FT232RL` + `ESP-01 Link V1 CH340`, see `FLASHING.md`.
 
 ```
 ESP-01S (esp01_1m, 3.3V)                       STC8G1K17-38I-DIP16 (5V, 24 MHz)
