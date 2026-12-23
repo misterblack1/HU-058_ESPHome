@@ -95,6 +95,37 @@ static void test_rx_consecutive_aa_and_clamping(void) {
   assert(hu058_rx_push(&p, f[HU058_CMD_FRAME_LEN - 1], &cmd) == 1);
 }
 
+static void test_rx_early_type_bailout(void) {
+  Hu058RxParser p;
+  Hu058Cmd cmd;
+  uint8_t f[HU058_CMD_FRAME_LEN];
+  uint8_t i;
+
+  hu058_rx_init(&p);
+  build_test_cmd_frame(f, 12, 0x01);
+
+  /* False 0xAA 0x55 0x99 immediately before a real 0xAA 0x55 0x01 frame must resync */
+  assert(hu058_rx_push(&p, 0xAA, &cmd) == 0);
+  assert(hu058_rx_push(&p, 0x55, &cmd) == 0);
+  assert(hu058_rx_push(&p, 0x99, &cmd) == 0);
+  assert(p.state == 0 && p.idx == 0);
+  for (i = 0; i < HU058_CMD_FRAME_LEN - 1; i++) {
+    assert(hu058_rx_push(&p, f[i], &cmd) == 0);
+  }
+  assert(hu058_rx_push(&p, f[HU058_CMD_FRAME_LEN - 1], &cmd) == 1);
+  assert(cmd.alarm_seq == 12);
+
+  /* False 0xAA 0x55 followed by 0xAA (start of real frame) must resync without losing 0xAA */
+  build_test_cmd_frame(f, 13, 0x02);
+  assert(hu058_rx_push(&p, 0xAA, &cmd) == 0);
+  assert(hu058_rx_push(&p, 0x55, &cmd) == 0);
+  for (i = 0; i < HU058_CMD_FRAME_LEN - 1; i++) {
+    assert(hu058_rx_push(&p, f[i], &cmd) == 0);
+  }
+  assert(hu058_rx_push(&p, f[HU058_CMD_FRAME_LEN - 1], &cmd) == 1);
+  assert(cmd.alarm_seq == 13 && cmd.buzzer_pattern == 2);
+}
+
 static void test_status_frame_and_alarm_silence(void) {
   uint8_t tx[HU058_STATUS_FRAME_LEN];
   Hu058AlarmState st = {7, 0};
@@ -292,6 +323,7 @@ int main(void) {
   test_crc_vectors();
   test_crc_and_rx_parser();
   test_rx_consecutive_aa_and_clamping();
+  test_rx_early_type_bailout();
   test_status_frame_and_alarm_silence();
   test_is_wire_and_glyphs();
   test_bam_render_and_collapse();

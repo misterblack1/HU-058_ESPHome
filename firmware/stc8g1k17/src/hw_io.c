@@ -29,45 +29,45 @@
 
 /* Double-buffered BAM schedules in XRAM to preserve 256 B internal RAM. */
 static HU058_XDATA ScanSchedule g_sched[2];
-static volatile uint8_t g_active_buf = 0U;
-static volatile uint8_t g_swap_pending = 0U;
-static uint8_t g_step_idx = 0U;
-static uint8_t g_step_wait = 0U;
+static volatile HU058_DATA uint8_t g_active_buf = 0U;
+static volatile HU058_DATA uint8_t g_swap_pending = 0U;
+static HU058_DATA uint8_t g_step_idx = 0U;
+static HU058_DATA uint8_t g_step_wait = 0U;
 
 /* Latched next frame handed from Timer1 ISR to hw_service_display() in main loop. */
-static volatile uint8_t g_scan_due = 0U;
-static volatile uint16_t g_latched_ss0 = 0U;
-static volatile uint16_t g_latched_ss1 = 0U;
-static volatile uint8_t g_latched_cs = 0U;
-static volatile uint8_t g_latched_is_wire = 0U;
+static volatile HU058_DATA uint8_t g_scan_due = 0U;
+static volatile HU058_DATA uint16_t g_latched_ss0 = 0U;
+static volatile HU058_DATA uint16_t g_latched_ss1 = 0U;
+static volatile HU058_DATA uint8_t g_latched_cs = 0U;
+static volatile HU058_DATA uint8_t g_latched_is_wire = 0U;
 
 /* Last valid ADC sample per HU-058D channel (returned on rare timeout). */
 static uint16_t g_last_adc_ntc = 0U;
 static uint16_t g_last_adc_ldr = 0U;
 
 /* System millisecond clock driven by Timer1 80 us accumulator. */
-static volatile uint32_t g_ms = 0UL;
-static uint16_t g_us_acc = 0U;
+static volatile HU058_DATA uint32_t g_ms = 0UL;
+static HU058_DATA uint16_t g_us_acc = 0U;
 
 /* Buzzer output state shared between hw_set_buzzer() and Timer1 ISR. */
-static volatile uint8_t g_passive_tone_on = 0U;
-static uint8_t g_tone_ticks = 0U;
+static volatile HU058_DATA uint8_t g_passive_tone_on = 0U;
+static HU058_DATA uint8_t g_tone_ticks = 0U;
 
 /* Software UART RX state (INT2 falling edge + Timer0). */
 static HU058_XDATA uint8_t g_rx_buf[RX_BUF_SIZE];
-static volatile uint8_t g_rx_head = 0U;
-static volatile uint8_t g_rx_tail = 0U;
-static uint8_t g_rx_state = 0U; /* 0=idle, 1=start verify, 2=data, 3=stop */
-static uint8_t g_rx_bit = 0U;
-static uint8_t g_rx_byte = 0U;
+static volatile HU058_DATA uint8_t g_rx_head = 0U;
+static volatile HU058_DATA uint8_t g_rx_tail = 0U;
+static HU058_DATA uint8_t g_rx_state = 0U; /* 0=idle, 1=start verify, 2=data, 3=stop */
+static HU058_DATA uint8_t g_rx_bit = 0U;
+static HU058_DATA uint8_t g_rx_byte = 0U;
 
 /* Software UART TX state (Timer2 at 9600 Hz). */
 static HU058_XDATA uint8_t g_tx_buf[TX_BUF_SIZE];
-static volatile uint8_t g_tx_head = 0U;
-static volatile uint8_t g_tx_tail = 0U;
-static volatile uint8_t g_tx_active = 0U;
-static uint8_t g_tx_state = 0U; /* 0=idle/load, 1..8=data bits, 9=stop bit */
-static uint8_t g_tx_byte = 0U;
+static volatile HU058_DATA uint8_t g_tx_head = 0U;
+static volatile HU058_DATA uint8_t g_tx_tail = 0U;
+static volatile HU058_DATA uint8_t g_tx_active = 0U;
+static HU058_DATA uint8_t g_tx_state = 0U; /* 0=idle/load, 1..8=data bits, 9=stop bit */
+static HU058_DATA uint8_t g_tx_byte = 0U;
 
 /*
  * Busy-wait >= 300 us at 24 MHz (1T) before the first AiP33628 frame.

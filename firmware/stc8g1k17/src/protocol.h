@@ -5,6 +5,8 @@
 
 #define HU058_CMD_FRAME_LEN 24
 #define HU058_STATUS_FRAME_LEN 10
+#define HU058_CMD_TYPE 0x01U
+#define HU058_STATUS_TYPE 0x02U
 
 typedef struct {
   uint8_t digits[4];

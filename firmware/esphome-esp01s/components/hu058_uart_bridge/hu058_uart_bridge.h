@@ -14,6 +14,7 @@
 #include "esphome/components/time/real_time_clock.h"
 #endif
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <utility>

@@ -7,6 +7,7 @@
  */
 
 #ifdef __SDCC
+#define HU058_DATA  __data
 #define HU058_XDATA __xdata
 
 /* Core and timer SFRs */
@@ -90,6 +91,7 @@ __sbit __at(0xB7) P3_7; /* TXD_2 / INT3: MCU TX -> ESP-01S GPIO3 RX */
 __sbit __at(0xCC) P5_4; /* DATA: AiP33628 driver 1 data (hours) */
 
 #else
+#define HU058_DATA
 #define HU058_XDATA
 #endif /* __SDCC */
 

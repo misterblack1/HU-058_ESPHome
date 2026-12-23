@@ -2,11 +2,9 @@
 
 #define HU058_CMD_HDR0 0xAAU
 #define HU058_CMD_HDR1 0x55U
-#define HU058_CMD_TYPE 0x01U
 
 #define HU058_STATUS_HDR0 0x55U
 #define HU058_STATUS_HDR1 0xAAU
-#define HU058_STATUS_TYPE 0x02U
 
 enum {
   RX_WAIT_HDR0 = 0,
@@ -82,12 +80,23 @@ uint8_t hu058_rx_push(Hu058RxParser *p, uint8_t byte, Hu058Cmd *out) {
       break;
 
     case RX_COLLECT:
+      if (p->idx == 2U && byte != HU058_CMD_TYPE) {
+        if (byte == HU058_CMD_HDR0) {
+          p->buf[0] = byte;
+          p->state = RX_WAIT_HDR1;
+        } else {
+          p->state = RX_WAIT_HDR0;
+        }
+        p->idx = 0U;
+        break;
+      }
       p->buf[p->idx++] = byte;
       if (p->idx >= HU058_CMD_FRAME_LEN) {
         p->state = RX_WAIT_HDR0;
-        p->idx = 0;
+        p->idx = 0U;
         if (p->buf[2] == HU058_CMD_TYPE &&
-            p->buf[23] == hu058_crc8(&p->buf[2], 21)) {
+            p->buf[HU058_CMD_FRAME_LEN - 1U] ==
+                hu058_crc8(&p->buf[2], HU058_CMD_FRAME_LEN - 3U)) {
           decode_cmd_frame(p->buf, out);
           return 1U;
         }
@@ -113,7 +122,7 @@ void hu058_build_status_frame(uint8_t *out10, uint8_t buttons, uint8_t silenced_
   out10[6] = (uint8_t)((ntc_adc >> 8) & 0xFFU);
   out10[7] = (uint8_t)(ldr_adc & 0xFFU);
   out10[8] = (uint8_t)((ldr_adc >> 8) & 0xFFU);
-  out10[9] = hu058_crc8(&out10[2], 7);
+  out10[HU058_STATUS_FRAME_LEN - 1U] = hu058_crc8(&out10[2], HU058_STATUS_FRAME_LEN - 3U);
 }
 
 void hu058_alarm_on_button_press(Hu058AlarmState *st) {
