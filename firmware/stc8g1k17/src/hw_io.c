@@ -21,8 +21,8 @@
 
 #define RX_BUF_SIZE 32U
 #define RX_BUF_MASK 0x1FU
-#define TX_BUF_SIZE 16U
-#define TX_BUF_MASK 0x0FU
+#define TX_BUF_SIZE 32U
+#define TX_BUF_MASK 0x1FU
 
 /* Passive buzzer toggle every 3 * 80 us = 240 us half-period (~2.08 kHz). */
 #define TONE_HALF_TICKS 3U
@@ -33,6 +33,17 @@ static volatile uint8_t g_active_buf = 0U;
 static volatile uint8_t g_swap_pending = 0U;
 static uint8_t g_step_idx = 0U;
 static uint8_t g_step_wait = 0U;
+
+/* Latched next frame handed from Timer1 ISR to hw_service_display() in main loop. */
+static volatile uint8_t g_scan_due = 0U;
+static volatile uint16_t g_latched_ss0 = 0U;
+static volatile uint16_t g_latched_ss1 = 0U;
+static volatile uint8_t g_latched_cs = 0U;
+static volatile uint8_t g_latched_is_wire = 0U;
+
+/* Last valid ADC sample per HU-058D channel (returned on rare timeout). */
+static uint16_t g_last_adc_ntc = 0U;
+static uint16_t g_last_adc_ldr = 0U;
 
 /* System millisecond clock driven by Timer1 80 us accumulator. */
 static volatile uint32_t g_ms = 0UL;
@@ -126,6 +137,11 @@ void hw_init(void) {
   g_swap_pending = 0U;
   g_step_idx = 0U;
   g_step_wait = 0U;
+  g_scan_due = 0U;
+  g_latched_ss0 = 0U;
+  g_latched_ss1 = 0U;
+  g_latched_cs = 0U;
+  g_latched_is_wire = 0U;
 
   /* Power on 10-bit right-aligned ADC with slowest clock divider */
   ADCCFG = (uint8_t)(ADCCFG_RESFMT | ADCCFG_SPEED_SLOW);
@@ -168,6 +184,120 @@ void hw_init(void) {
   IE2 |= IE2_ET2;
   INTCLKO |= INTCLKO_EX2;
   EA = 1;
+}
+
+/*
+ * Shift the latched 30-bit AiP33628 frame to both buses outside ISR context so
+ * INT2 (RX start bit), Timer0 (RX sampling), Timer1, and Timer2 (TX edges) can
+ * preempt with ~1 us latency. AiP33628 accepts arbitrary clock pauses.
+ */
+void hw_service_display(void) {
+  uint8_t s0l;
+  uint8_t s0h;
+  uint8_t s1l;
+  uint8_t s1h;
+  uint8_t cs;
+  uint8_t is_wire;
+  uint8_t i;
+
+  if (!g_scan_due) {
+    return;
+  }
+
+  ET1 = 0;
+  if (!g_scan_due) {
+    ET1 = 1;
+    return;
+  }
+  s0l = (uint8_t)(g_latched_ss0 & 0xFFU);
+  s0h = (uint8_t)((g_latched_ss0 >> 8) & 0xFFU);
+  s1l = (uint8_t)(g_latched_ss1 & 0xFFU);
+  s1h = (uint8_t)((g_latched_ss1 >> 8) & 0xFFU);
+  cs = g_latched_cs;
+  is_wire = g_latched_is_wire;
+  g_scan_due = 0U;
+  ET1 = 1;
+
+  P3_5 = 0;
+  P1_0 = 0;
+  P5_4 = 0;
+  P1_1 = 0;
+
+  /* Bits 0..7: SS[7:0] */
+  for (i = 0U; i < 8U; i++) {
+    P5_4 = (s0l & 0x01U) ? 1 : 0;
+    P1_1 = (s1l & 0x01U) ? 1 : 0;
+    s0l >>= 1;
+    s1l >>= 1;
+    P3_5 = 1;
+    P1_0 = 1;
+    P3_5 = 0;
+    P1_0 = 0;
+  }
+
+  /* Bits 8..15: SS[15:8] */
+  for (i = 0U; i < 8U; i++) {
+    P5_4 = (s0h & 0x01U) ? 1 : 0;
+    P1_1 = (s1h & 0x01U) ? 1 : 0;
+    s0h >>= 1;
+    s1h >>= 1;
+    P3_5 = 1;
+    P1_0 = 1;
+    P3_5 = 0;
+    P1_0 = 0;
+  }
+
+  /* Bits 16..23: CS[7:0] (identical on both drivers) */
+  for (i = 0U; i < 8U; i++) {
+    if (cs & 0x01U) {
+      P5_4 = 1;
+      P1_1 = 1;
+    } else {
+      P5_4 = 0;
+      P1_1 = 0;
+    }
+    cs >>= 1;
+    P3_5 = 1;
+    P1_0 = 1;
+    P3_5 = 0;
+    P1_0 = 0;
+  }
+
+  /* Bits 24..27: IS_WIRE[3:0] (already bit-reversed, sent LSB first) */
+  for (i = 0U; i < 4U; i++) {
+    if (is_wire & 0x01U) {
+      P5_4 = 1;
+      P1_1 = 1;
+    } else {
+      P5_4 = 0;
+      P1_1 = 0;
+    }
+    is_wire >>= 1;
+    P3_5 = 1;
+    P1_0 = 1;
+    P3_5 = 0;
+    P1_0 = 0;
+  }
+
+  /* Bit 28: reserved 0 */
+  P5_4 = 0;
+  P1_1 = 0;
+  P3_5 = 1;
+  P1_0 = 1;
+  P3_5 = 0;
+  P1_0 = 0;
+
+  /* Bit 29: reserved 0; hold CLK high for latch edge */
+  P3_5 = 1;
+  P1_0 = 1;
+
+  /* DATA rising edge while CLK is high loads output latches on both chips */
+  P5_4 = 1;
+  P1_1 = 1;
+  P5_4 = 0;
+  P1_1 = 0;
+  P3_5 = 0;
+  P1_0 = 0;
 }
 
 void hw_set_schedule(const ScanSchedule *next) {
@@ -217,20 +347,27 @@ uint8_t hw_uart_read_byte(uint8_t *out) {
   return 1U;
 }
 
-void hw_uart_send_buf(const uint8_t *buf, uint8_t len) {
+uint8_t hw_uart_send_buf(const uint8_t *buf, uint8_t len) {
   uint8_t i;
-  uint8_t next;
+  uint8_t used;
+  uint8_t free_space;
+
+  if (len == 0U) {
+    return 1U;
+  }
 
   IE2 &= (uint8_t)~IE2_ET2;
-  for (i = 0U; i < len; i++) {
-    next = (uint8_t)((g_tx_head + 1U) & TX_BUF_MASK);
-    if (next == g_tx_tail) {
-      break; /* TX queue full; drop trailing bytes rather than blocking scan */
-    }
-    g_tx_buf[g_tx_head] = buf[i];
-    g_tx_head = next;
+  used = (uint8_t)((g_tx_head - g_tx_tail) & TX_BUF_MASK);
+  free_space = (uint8_t)((TX_BUF_SIZE - 1U) - used);
+  if (len > free_space) {
+    IE2 |= IE2_ET2;
+    return 0U;
   }
-  if (!g_tx_active && g_tx_head != g_tx_tail) {
+  for (i = 0U; i < len; i++) {
+    g_tx_buf[g_tx_head] = buf[i];
+    g_tx_head = (uint8_t)((g_tx_head + 1U) & TX_BUF_MASK);
+  }
+  if (!g_tx_active) {
     g_tx_state = 0U;
     g_tx_active = 1U;
     AUXINTIF &= (uint8_t)~AUXINTIF_T2IF;
@@ -239,11 +376,13 @@ void hw_uart_send_buf(const uint8_t *buf, uint8_t len) {
     AUXR |= AUXR_T2R;
   }
   IE2 |= IE2_ET2;
+  return 1U;
 }
 
 uint16_t hw_adc_read(uint8_t channel) {
   uint8_t ch = (uint8_t)(channel & ADC_CONTR_CH_MASK);
   uint16_t timeout = 2000U;
+  uint16_t val;
 
   ADC_RES = 0U;
   ADC_RESL = 0U;
@@ -257,10 +396,29 @@ uint16_t hw_adc_read(uint8_t channel) {
   ADC_CONTR = (uint8_t)(ADC_CONTR_POWER | ADC_CONTR_START | ch);
 
   while (((ADC_CONTR & ADC_CONTR_FLAG) == 0U) && (timeout > 0U)) {
+    hw_service_display();
     timeout--;
   }
+
+  if ((ADC_CONTR & ADC_CONTR_FLAG) != 0U) {
+    val = (uint16_t)(((uint16_t)(ADC_RES & 0x03U) << 8) | ADC_RESL);
+    ADC_CONTR = (uint8_t)(ADC_CONTR_POWER | ch); /* Clear ADC_FLAG and ADC_START */
+    if (ch == HU058_ADC_CH_NTC) {
+      g_last_adc_ntc = val;
+    } else if (ch == HU058_ADC_CH_LDR) {
+      g_last_adc_ldr = val;
+    }
+    return val;
+  }
+
   ADC_CONTR = (uint8_t)(ADC_CONTR_POWER | ch); /* Clear ADC_FLAG and ADC_START */
-  return (uint16_t)(((uint16_t)(ADC_RES & 0x03U) << 8) | ADC_RESL);
+  if (ch == HU058_ADC_CH_NTC) {
+    return g_last_adc_ntc;
+  }
+  if (ch == HU058_ADC_CH_LDR) {
+    return g_last_adc_ldr;
+  }
+  return 0U;
 }
 
 uint8_t hw_read_buttons(void) {
@@ -343,13 +501,6 @@ void isr_timer0(void) __interrupt(1) {
 void isr_timer1(void) __interrupt(3) {
   const HU058_XDATA ScanSchedule *sched;
   const HU058_XDATA BamStep *st;
-  uint8_t s0l;
-  uint8_t s0h;
-  uint8_t s1l;
-  uint8_t s1h;
-  uint8_t cs;
-  uint8_t is_wire;
-  uint8_t i;
 
   /* Accurate 1 ms accumulator from 80 us ticks (25 ticks = exactly 2 ms) */
   g_us_acc = (uint16_t)(g_us_acc + 80U);
@@ -367,7 +518,7 @@ void isr_timer1(void) __interrupt(3) {
     }
   }
 
-  /* Display BAM scan step */
+  /* Display BAM scan step countdown; heavy bit-bang runs in hw_service_display() */
   if (g_step_wait > 0U) {
     g_step_wait--;
     return;
@@ -383,12 +534,11 @@ void isr_timer1(void) __interrupt(3) {
   }
 
   st = &sched->step[g_step_idx];
-  s0l = (uint8_t)(st->ss0 & 0xFFU);
-  s0h = (uint8_t)((st->ss0 >> 8) & 0xFFU);
-  s1l = (uint8_t)(st->ss1 & 0xFFU);
-  s1h = (uint8_t)((st->ss1 >> 8) & 0xFFU);
-  cs = st->cs;
-  is_wire = sched->is_wire;
+  g_latched_ss0 = st->ss0;
+  g_latched_ss1 = st->ss1;
+  g_latched_cs = st->cs;
+  g_latched_is_wire = sched->is_wire;
+  g_scan_due = 1U;
   g_step_wait = (st->units > 0U) ? (uint8_t)(st->units - 1U) : 0U;
 
   g_step_idx++;
@@ -399,91 +549,6 @@ void isr_timer1(void) __interrupt(3) {
       g_swap_pending = 0U;
     }
   }
-
-  /*
-   * Shift one 30-bit frame to both AiP33628 drivers in parallel (LSB first)
-   * directly inside the ISR to avoid call/overlay overhead on 8051:
-   *   bits  0..15: SS[15:0] (driver 1 on P5.4, driver 2 on P1.1)
-   *   bits 16..23: CS[7:0]  (shared)
-   *   bits 24..27: IS_WIRE[3:0] (already bit-reversed, shared)
-   *   bits 28..29: reserved 0
-   */
-  P3_5 = 0;
-  P1_0 = 0;
-  P5_4 = 0;
-  P1_1 = 0;
-
-  for (i = 0U; i < 8U; i++) {
-    P5_4 = (s0l & 0x01U) ? 1 : 0;
-    P1_1 = (s1l & 0x01U) ? 1 : 0;
-    s0l >>= 1;
-    s1l >>= 1;
-    P3_5 = 1;
-    P1_0 = 1;
-    P3_5 = 0;
-    P1_0 = 0;
-  }
-
-  for (i = 0U; i < 8U; i++) {
-    P5_4 = (s0h & 0x01U) ? 1 : 0;
-    P1_1 = (s1h & 0x01U) ? 1 : 0;
-    s0h >>= 1;
-    s1h >>= 1;
-    P3_5 = 1;
-    P1_0 = 1;
-    P3_5 = 0;
-    P1_0 = 0;
-  }
-
-  for (i = 0U; i < 8U; i++) {
-    if (cs & 0x01U) {
-      P5_4 = 1;
-      P1_1 = 1;
-    } else {
-      P5_4 = 0;
-      P1_1 = 0;
-    }
-    cs >>= 1;
-    P3_5 = 1;
-    P1_0 = 1;
-    P3_5 = 0;
-    P1_0 = 0;
-  }
-
-  for (i = 0U; i < 4U; i++) {
-    if (is_wire & 0x01U) {
-      P5_4 = 1;
-      P1_1 = 1;
-    } else {
-      P5_4 = 0;
-      P1_1 = 0;
-    }
-    is_wire >>= 1;
-    P3_5 = 1;
-    P1_0 = 1;
-    P3_5 = 0;
-    P1_0 = 0;
-  }
-
-  /* Bit 28: reserved 0 */
-  P5_4 = 0;
-  P1_1 = 0;
-  P3_5 = 1;
-  P1_0 = 1;
-  P3_5 = 0;
-  P1_0 = 0;
-
-  /* Bit 29: reserved 0; hold CLK high for latch edge */
-  P3_5 = 1;
-  P1_0 = 1;
-
-  /* DATA rising edge while CLK is high loads output latches on both chips */
-  P5_4 = 1;
-  P1_1 = 1;
-  P5_4 = 0;
-  P1_1 = 0;
-  P3_5 = 0;
-  P1_0 = 0;
 }
 
 void isr_timer2(void) __interrupt(12) {

@@ -7,7 +7,7 @@
 #define BTN_POLL_MS       10UL
 #define BTN_DEBOUNCE_TICKS 3U /* 3 * 10 ms = 30 ms stability window */
 #define ADC_POLL_MS       50UL
-#define BUZZER_POLL_MS    20UL
+#define BUZZER_POLL_MS    10UL
 #define STATUS_PERIOD_MS  2000UL
 #define RX_WATCHDOG_MS    10000UL
 #define ALARM_CYCLE_MS    1200U /* 200 ON, 150 OFF, 200 ON, 650 OFF */
@@ -38,9 +38,9 @@ static void init_boot_default_cmd(void) {
   g_cmd.alarm_seq = 0U;
 }
 
-static void send_status(uint8_t buttons, uint16_t ntc_avg, uint16_t ldr_avg) {
+static uint8_t send_status(uint8_t buttons, uint16_t ntc_avg, uint16_t ldr_avg) {
   hu058_build_status_frame(g_tx_frame, buttons, g_alarm.silenced_seq, ntc_avg, ldr_avg);
-  hw_uart_send_buf(g_tx_frame, HU058_STATUS_FRAME_LEN);
+  return hw_uart_send_buf(g_tx_frame, HU058_STATUS_FRAME_LEN);
 }
 
 void main(void) {
@@ -57,6 +57,7 @@ void main(void) {
   uint16_t ntc_raw;
   uint16_t ldr_raw;
   uint8_t have_rx = 0U;
+  uint8_t status_pending = 0U;
   uint8_t was_ringing = 0U;
   uint16_t cadence_ms = 0U;
   uint32_t now;
@@ -83,10 +84,12 @@ void main(void) {
   last_status_ms = now;
 
   for (;;) {
+    hw_service_display();
     now = hw_millis();
 
     /* Process incoming UART bytes into command frames */
     while (hw_uart_read_byte(&rx_byte)) {
+      hw_service_display();
       if (hu058_rx_push(&g_rx_parser, rx_byte, &g_cmd)) {
         g_alarm.active_alarm_seq = g_cmd.alarm_seq;
         hu058_render_schedule(&g_cmd, &g_sched_tmp);
@@ -122,8 +125,7 @@ void main(void) {
               hw_set_buzzer(0U, 0U);
             }
           }
-          send_status(btn_stable, ntc_avg, ldr_avg);
-          last_status_ms = now;
+          status_pending = 1U;
         }
       } else {
         btn_last_raw = raw;
@@ -156,14 +158,16 @@ void main(void) {
       adc_idx = (uint8_t)((adc_idx + 1U) & 0x07U);
     }
 
-    /* Update buzzer cadence every 20 ms with 10 s UART watchdog */
+    /* Update buzzer cadence every 10 ms with 10 s UART watchdog */
     if ((uint32_t)(now - last_buzzer_ms) >= BUZZER_POLL_MS) {
-      uint8_t rx_fresh;
       uint8_t active = 0U;
 
       last_buzzer_ms = now;
-      rx_fresh = (have_rx && ((uint32_t)(now - last_rx_ms) <= RX_WATCHDOG_MS)) ? 1U : 0U;
-      if (rx_fresh && hu058_alarm_should_ring(&g_alarm, g_cmd.buzzer_pattern)) {
+      if (have_rx && ((uint32_t)(now - last_rx_ms) > RX_WATCHDOG_MS)) {
+        /* Clear have_rx on timeout so 49.7-day uint32_t wrap cannot re-arm it */
+        have_rx = 0U;
+      }
+      if (have_rx && hu058_alarm_should_ring(&g_alarm, g_cmd.buzzer_pattern)) {
         if (!was_ringing) {
           was_ringing = 1U;
           cadence_ms = 0U;
@@ -190,8 +194,15 @@ void main(void) {
 
     /* Periodic 2000 ms status heartbeat */
     if ((uint32_t)(now - last_status_ms) >= STATUS_PERIOD_MS) {
-      last_status_ms = now;
-      send_status(btn_stable, ntc_avg, ldr_avg);
+      status_pending = 1U;
+    }
+
+    /* Flush pending status frame atomically (retries if TX ring is temporarily full) */
+    if (status_pending) {
+      if (send_status(btn_stable, ntc_avg, ldr_avg)) {
+        status_pending = 0U;
+        last_status_ms = now;
+      }
     }
   }
 }
